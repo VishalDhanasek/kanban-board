@@ -1,101 +1,186 @@
-import Image from "next/image";
+'use client';
+import { useState, useMemo } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import { Task, FilterState, Status } from '@/types';
+import { useTasks, useUpdateTask } from '@/hooks/useTasks';
+import { useProjects } from '@/hooks/useProjects';
+import { usePeople } from '@/hooks/usePeople';
+import Sidebar from '@/components/Sidebar';
+import Navbar from '@/components/Navbar';
+import Filters from '@/components/Filters';
+import KanbanBoard from '@/components/KanbanBoard';
+import ProjectsView from '@/components/ProjectsView';
+import PeopleView from '@/components/PeopleView';
+import AnalyticsView from '@/components/AnalyticsView';
+import TaskModal from '@/components/TaskModal';
+import AddTaskForm from '@/components/forms/AddTaskForm';
+import AddPersonForm from '@/components/forms/AddPersonForm';
+import AddProjectForm from '@/components/forms/AddProjectForm';
+import { Loader2, AlertCircle } from 'lucide-react';
+import { isAfter, addDays } from 'date-fns';
 
 export default function Home() {
-  return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+  const { data: tasks = [], isLoading: tasksLoading, error: tasksError } = useTasks();
+  const { data: projects = [] } = useProjects();
+  const { data: people = [] } = usePeople();
+  const updateTask = useUpdateTask();
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [showAddTask, setShowAddTask] = useState(false);
+  const [showAddPerson, setShowAddPerson] = useState(false);
+  const [showAddProject, setShowAddProject] = useState(false);
+  const [activeView, setActiveView] = useState('dashboard');
+
+  const [filters, setFilters] = useState<FilterState>({
+    person: '',
+    project: '',
+    status: '',
+    priority: '',
+    dueDate: '',
+    dateStatus: 'all',
+    search: '',
+  });
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (filters.person && !t.assigned_to?.includes(filters.person)) return false;
+      if (filters.project && t.project_id !== filters.project) return false;
+      if (filters.status && t.status !== filters.status) return false;
+      if (filters.priority && t.priority !== filters.priority) return false;
+      if (filters.dueDate && t.due_date !== filters.dueDate) return false;
+      
+      if (filters.dateStatus && filters.dateStatus !== 'all') {
+        if (!t.due_date || t.status === 'Completed') return false;
+        const due = new Date(t.due_date);
+        const now = new Date();
+        const isOverdue = isAfter(now, due);
+        const isNearing = !isOverdue && isAfter(addDays(now, 3), due);
+        
+        if (filters.dateStatus === 'overdue' && !isOverdue) return false;
+        if (filters.dateStatus === 'nearing' && !isNearing) return false;
+      }
+
+      if (
+        filters.search &&
+        !t.task_name.toLowerCase().includes(filters.search.toLowerCase())
+      )
+        return false;
+      return true;
+    }).sort((a, b) => {
+      // Sort by due date (ascending), tasks without a due date go to the bottom
+      if (!a.due_date && !b.due_date) return 0;
+      if (!a.due_date) return 1;
+      if (!b.due_date) return -1;
+      return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
+    });
+  }, [tasks, filters]);
+
+  const handleStatusChange = (taskId: string, status: Status) => {
+    updateTask.mutate({ id: taskId, updates: { status } });
+  };
+
+  if (tasksLoading) {
+    return (
+      <div className="flex items-center justify-center w-full h-screen">
+        <Loader2 className="w-8 h-8 text-violet-500 animate-spin" />
+      </div>
+    );
+  }
+
+  if (tasksError) {
+    return (
+      <div className="flex flex-col items-center justify-center w-full h-screen gap-3 text-red-400">
+        <AlertCircle className="w-8 h-8" />
+        <p className="text-sm">Failed to load tasks. Check your API configuration.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-screen overflow-hidden">
+      <Sidebar
+        onAddTask={() => setShowAddTask(true)}
+        onAddProject={() => setShowAddProject(true)}
+        onAddPerson={() => setShowAddPerson(true)}
+        activeView={activeView}
+        onViewChange={setActiveView}
+      />
+
+      <div className="flex flex-col flex-1 min-w-0">
+        <Navbar
+          search={filters.search}
+          onSearchChange={(v) => setFilters((f) => ({ ...f, search: v }))}
+        />
+        {activeView === 'dashboard' && (
+          <Filters
+            filters={filters}
+            onChange={setFilters}
+            people={people}
+            projects={projects}
           />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
+        )}
+
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-6">
+          {activeView === 'dashboard' ? (
+            <>
+              <div className="flex items-center justify-between mb-5">
+                <div>
+                  <h1 className="text-xl font-bold text-white">
+                    Kanban Board
+                  </h1>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {filteredTasks.length} task{filteredTasks.length !== 1 ? 's' : ''} · Drag to reorder
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowAddTask(true)}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white text-sm font-semibold shadow-lg shadow-violet-500/25 hover:shadow-violet-500/40 hover:scale-105 transition-all"
+                >
+                  + New Task
+                </button>
+              </div>
+              <KanbanBoard
+                tasks={filteredTasks}
+                people={people}
+                projects={projects}
+                onTaskClick={setSelectedTask}
+                onStatusChange={handleStatusChange}
+              />
+            </>
+          ) : activeView === 'projects' ? (
+            <ProjectsView projects={projects} />
+          ) : activeView === 'people' ? (
+            <PeopleView people={people} />
+          ) : activeView === 'analytics' ? (
+            <AnalyticsView tasks={tasks} people={people} />
+          ) : null}
+        </main>
+      </div>
+
+      {/* Modals */}
+      <AnimatePresence>
+        {selectedTask && (
+          <TaskModal
+            task={selectedTask}
+            people={people}
+            projects={projects}
+            onClose={() => setSelectedTask(null)}
           />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
+        )}
+        {showAddTask && (
+          <AddTaskForm
+            people={people}
+            projects={projects}
+            onClose={() => setShowAddTask(false)}
           />
-          Go to nextjs.org →
-        </a>
-      </footer>
+        )}
+        {showAddPerson && (
+          <AddPersonForm onClose={() => setShowAddPerson(false)} />
+        )}
+        {showAddProject && (
+          <AddProjectForm onClose={() => setShowAddProject(false)} />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
